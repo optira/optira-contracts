@@ -2,6 +2,14 @@
 
 Versions follow [Semantic Versioning](https://semver.org/). Deployed contracts never change (there are no proxies). The current version is in [`VERSION`](VERSION). Addresses and transactions are in [`DEPLOYMENT.md`](DEPLOYMENT.md).
 
+## 2.1.0 - 2026-12-18
+
+The two modules registered in the ModuleRegistry are now in this repository. No contract changed on chain.
+
+- `src/modules/asm/TokenModuleAsm.sol`, `src/modules/asm/GenericSwapModuleAsm.sol`, `src/modules/asm/AsmLib.sol` and `src/modules/common/GenericSwapModule.sol`: the source of TokenModule `0xE2136B8a0d209ef8bbfF4429D8ADaB39941d441c` and GenericSwapModule `0xd020b093D9f4A9Cf4B85D42Fc4834E8bb8e670B1`, deployed on Ethereum mainnet on 2026-12-16, exactly as compiled. `GenericSwapModule.sol` declares the swap action (`IGenericSwapActions`) that the deployed swap module imports, and a reference implementation, `GenericSwapModule`, which is not part of this deployment.
+- `test/DeployedCode.t.sol`: two more tests check both modules against the code on chain (CREATE2 address and runtime code), 7 tests in all.
+- Documentation: the modules added to the README, the architecture, the security model, the deployment record, the security policy, the audit pages and the swap integration guide.
+
 ## 2.0.0 - 2026-12-18
 
 This repository now holds only the DeFiHub contracts. Earlier versions (1.x) held other Optira contracts, which are no longer part of this repository.

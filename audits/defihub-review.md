@@ -4,8 +4,8 @@
 
 ## Scope and method
 
-- **Reviewed:** every file in [`../src/`](../src/): DeFiHub, ModuleRegistry, Treasury, the libraries, `BaseModule`, SafeWalletFactory and SafeModuleSetup, against the configuration on chain. The source of the two registered modules (not in this repository) was read where the hub's behaviour depends on it.
-- **Provenance:** the reviewed files are the deployed source, byte for byte (see [`README.md`](README.md#source-check-2026-12-18)).
+- **Reviewed:** DeFiHub, ModuleRegistry, Treasury, the libraries, `BaseModule`, SafeWalletFactory and SafeModuleSetup in [`../src/`](../src/), against the configuration on chain. The source of the two registered modules was read where the hub's behaviour depends on it, from copies of their source (the token module's copy differs from the deployed text, but compiles to the same code apart from the metadata hash); their exact deployed source was added to this repository later the same day (version 2.1.0, `src/modules/asm/` and `src/modules/common/`).
+- **Provenance:** the reviewed hub, registry, Treasury, library and wallet files are the deployed source, byte for byte, and so are the module files now in this repository (see [`README.md`](README.md#source-check-2026-12-18)).
 - **Method:** code reading; proof-of-concept tests on a local build for the findings marked "confirmed by test" and for control cases (a stranger cannot act as another user's Safe, and cannot pause the registry or register a module); reads of the roles, the configuration and the event history on chain, at block 26,656,303.
 - **Date:** 2026-12-18. No external auditor took part.
 
@@ -32,9 +32,9 @@ What users should do: approve only what each swap needs, revoke approvals you no
 
 Recommended fix (not applied at block 26,656,357): move the registry admin to a timelock (for example 48 hours) with the Safe as proposer, and give the guardian role to a separate multisig.
 
-### R2 (trust). The registered modules are not in this repository
+### R2 (trust). Pulls and swaps run through the two registered modules
 
-Every pull and swap of user tokens runs through the token module and the swap module registered today. Their source is not published here.
+Every swap, and every pull except the `executeWithPermit2` order transfer that the hub makes itself, runs through TokenModule and GenericSwapModule, the modules registered today. Their exact deployed source is in this repository since version 2.1.0, and `test/DeployedCode.t.sol` checks it against the chain. Because of R1, the admin can replace either module at once; compare `getModule` on the registry with the addresses in [`../DEPLOYMENT.md`](../DEPLOYMENT.md).
 
 ### R3 (design). Anything left in the hub can be taken by anyone
 
@@ -84,7 +84,7 @@ The swap fee is a share of the hub's output balance increase, and the partner id
 
 ### R13 (low, documentation). Comments describe the intended setup, not the deployed one
 
-Comments in `ModuleRegistry.sol`, `DeFiHub.sol` and `Treasury.sol` say the admin is a timelock, that the Treasury owner should be a timelock or multisig, and that no generic path can reach a token with an allowance-spending selector. On chain, the admin and the owner are the Safe with no timelock, and the refused list is the 26 selectors of R8. The source cannot change without changing the deployed code, so the documentation of this repository states the facts instead.
+Comments in `ModuleRegistry.sol`, `DeFiHub.sol` and `Treasury.sol` say the admin is a timelock, that the Treasury owner should be a timelock or multisig, and that no generic path can reach a token with an allowance-spending selector. On chain, the admin and the owner are the Safe with no timelock, and the refused list is the 26 selectors of R8. Likewise, the comments of `IGenericSwapActions` (in `src/modules/common/GenericSwapModule.sol`) say `address(0)` is native ETH. That holds only for the reference contract in that file, which is not part of this deployment; the deployed swap module uses `0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE` and reverts on `address(0)`. The source cannot change without changing the deployed code, so the documentation of this repository states the facts instead.
 
 ## Flash loans
 

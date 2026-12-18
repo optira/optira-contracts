@@ -1,6 +1,6 @@
 # Optira smart contracts: DeFiHub
 
-The Solidity source of **DeFiHub**, the on-chain execution hub of Optira, a DEX aggregator on Ethereum mainnet. DeFiHub was written by the Optira team and is deployed and administered by Optira. This repository holds the exact source of the five DeFiHub contracts deployed on Ethereum mainnet on 2026-12-16: a build of this repository gives the code on chain byte for byte, compiler metadata included.
+The Solidity source of **DeFiHub**, the on-chain execution hub of Optira, a DEX aggregator on Ethereum mainnet. DeFiHub was written by the Optira team and is deployed and administered by Optira. This repository holds the exact source of the seven DeFiHub contracts deployed on Ethereum mainnet on 2026-12-16, the hub and the two modules it runs included: a build of this repository gives the code on chain byte for byte, compiler metadata included.
 
 ## Repository structure
 
@@ -26,12 +26,12 @@ A typical swap recipe has three steps: pull the input token from the user to the
 
 What is in this repository:
 
-- the five contracts deployed on 2026-12-16: DeFiHub, ModuleRegistry, Treasury, SafeWalletFactory and SafeModuleSetup;
+- the seven contracts deployed on 2026-12-16: DeFiHub, ModuleRegistry, Treasury, SafeWalletFactory, SafeModuleSetup, and the two modules registered in the ModuleRegistry, TokenModule and GenericSwapModule;
 - the libraries and interfaces they are built from;
 - `BaseModule`, the abstract base contract of DeFiHub modules, and the interfaces that describe the modules' actions;
-- a test that rebuilds the five contracts and checks them against the code on chain.
+- a test that rebuilds the seven contracts and checks them against the code on chain.
 
-What is not in this repository: the two modules registered in the ModuleRegistry today (TokenModule and GenericSwapModule), Optira's executor and its strategies (the swap target the modules call for Optira's routes), and Optira's off-chain routing engine. These are separate contracts and software. The registered modules run with the hub's full authority (see section 7).
+What is not in this repository: Optira's executor and its strategies (the swap target the swap module calls for Optira's routes), Optira's off-chain routing engine, and DeFiHub modules that are not part of this deployment. These are separate contracts and software. The registered modules run with the hub's full authority (see section 7).
 
 ## 2. Architecture
 
@@ -52,7 +52,7 @@ flowchart LR
 - **ModuleRegistry** (`src/core/ModuleRegistry.sol`) holds the configuration: modules by id, allowed `(router, selector)` pairs, flash-loan providers, curated protocol targets, protected addresses, the pause flag and the swap fee. It refuses 26 token-moving selectors as router functions. Its admin and guardian are described in section 3.
 - **Treasury** (`src/core/Treasury.sol`) receives swap fees and splits them between the protocol and referral partners. The swap fee is 0 today and no treasury is set in the registry, so it receives nothing.
 - **SafeWalletFactory** (`src/wallet/SafeWalletFactory.sol`) creates Safe 1.4.1 wallets with DeFiHub enabled as a Safe module; **SafeModuleSetup** (`src/wallet/SafeModuleSetup.sol`) enables the module during the Safe's setup.
-- **Modules** are stateless contracts built on `BaseModule` (`src/modules/BaseModule.sol`). They run by `DELEGATECALL` inside the hub, so their calls come from the hub's address.
+- **Modules** are stateless contracts built on `BaseModule` (`src/modules/BaseModule.sol`). They run by `DELEGATECALL` inside the hub, so their calls come from the hub's address. Two are registered: **TokenModule** (`src/modules/asm/TokenModuleAsm.sol`) pulls tokens from the actor and sends, sweeps, wraps and unwraps them; **GenericSwapModule** (`src/modules/asm/GenericSwapModuleAsm.sol`) runs one swap through an allowed router function and checks the result by balance changes.
 
 [`ARCHITECTURE.md`](ARCHITECTURE.md) explains the recipe format, the execution modes, the signatures, flash loans and the registry rules.
 
@@ -67,8 +67,10 @@ Deployed on Ethereum mainnet (chain id 1) on 2026-12-16:
 | Treasury | [`src/core/Treasury.sol`](src/core/Treasury.sol) | Swap-fee sink with partner shares. Unused today (fee 0). | [`0x326199d29668bc64db8e20eB7dEea4c346592F0e`](https://etherscan.io/address/0x326199d29668bc64db8e20eB7dEea4c346592F0e) |
 | SafeWalletFactory | [`src/wallet/SafeWalletFactory.sol`](src/wallet/SafeWalletFactory.sol) | Creates Safe 1.4.1 wallets with the hub enabled as a module. No owner. | [`0x1ce30d106e5277eD20c302BB2e6E7551d8b5E08c`](https://etherscan.io/address/0x1ce30d106e5277eD20c302BB2e6E7551d8b5E08c) |
 | SafeModuleSetup | [`src/wallet/SafeModuleSetup.sol`](src/wallet/SafeModuleSetup.sol) | Helper the Safe runs during setup to enable the hub. Works only by `DELEGATECALL`. | [`0xfE1574f720dbEF73bB0012702d2DaA3797d7D5D2`](https://etherscan.io/address/0xfE1574f720dbEF73bB0012702d2DaA3797d7D5D2) |
+| TokenModule (contract `TokenModuleAsm`) | [`src/modules/asm/TokenModuleAsm.sol`](src/modules/asm/TokenModuleAsm.sol) | Module id `keccak256("TokenModule")`. Pulls from the actor (ERC-20, ERC-721, Permit2 transfer), submits EIP-2612 permits, sends and sweeps tokens and ETH, wraps and unwraps ETH. Runs only by `DELEGATECALL`. No owner. | [`0xE2136B8a0d209ef8bbfF4429D8ADaB39941d441c`](https://etherscan.io/address/0xE2136B8a0d209ef8bbfF4429D8ADaB39941d441c) |
+| GenericSwapModule (contract `GenericSwapModuleAsm`) | [`src/modules/asm/GenericSwapModuleAsm.sol`](src/modules/asm/GenericSwapModuleAsm.sol) | Module id `keccak256("GenericSwapModule")`. One swap through an allowed `(router, selector)` pair: deadline, spend limit and minimum output checked on balance changes; charges the swap fee when one is set; delivers the net output. Runs only by `DELEGATECALL`. No owner. | [`0xd020b093D9f4A9Cf4B85D42Fc4834E8bb8e670B1`](https://etherscan.io/address/0xd020b093D9f4A9Cf4B85D42Fc4834E8bb8e670B1) |
 
-All five are byte-exact: the code built from this repository equals the code on chain, including the metadata hash at its end, which covers the compiler settings and every source file (path and content). `test/DeployedCode.t.sol` checks this (section 5).
+All seven are byte-exact: the code built from this repository equals the code on chain, including the metadata hash at its end, which covers the compiler settings and every source file (path and content). `test/DeployedCode.t.sol` checks this (section 5).
 
 Other source files:
 
@@ -77,16 +79,18 @@ Other source files:
 | `src/core/libraries/` | `DataPiping`, `FlashloanLib`, `TransientStorage`: internal libraries compiled into DeFiHub (and, for `TransientStorage`, into modules). |
 | `src/interfaces/` | Interfaces and shared types (`IDeFiHub` holds the `HubTypes` library with the recipe structs). `IModuleActions.sol` describes the call format of module actions (for example the token module's `pullERC20` and `sweepToken`). |
 | `src/interfaces/external/` | Interfaces of outside contracts the hub talks to: Safe, Permit2, flash-loan providers, lending, DEX and other protocols. |
-| `src/modules/BaseModule.sol` | Abstract base of every module: who the actor is, how tokens are pulled from the actor, checks on targets. The two registered modules were compiled with this exact file. |
+| `src/modules/BaseModule.sol` | Abstract base of every module: who the actor is, how tokens are pulled from the actor, checks on targets. Both registered modules are built on it. |
+| `src/modules/asm/AsmLib.sol` | Internal library compiled into both modules: token balance, transfer and approval calls with OpenZeppelin `SafeERC20` semantics, ETH transfers, and the native ETH marker `0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE`. |
+| `src/modules/common/GenericSwapModule.sol` | Declares `IGenericSwapActions`, the swap action's call format, which the deployed swap module imports. It also holds `GenericSwapModule`, a reference implementation of the same action that is **not part of this deployment** (it treats `address(0)` as ETH; the deployed module does not). The file is here byte for byte because it is part of the deployed swap module's metadata. |
 
-`src/interfaces/TargetKinds.sol` and `src/interfaces/external/{ICurve,IDex,IPendle,ISpecialized}.sol` are not part of any deployed contract. They are interfaces for protocol modules that are not deployed.
+`src/interfaces/TargetKinds.sol` and `src/interfaces/external/{ICurve,IDex,IPendle,ISpecialized}.sol` are not part of any deployed contract. They are interfaces for protocol modules that are not part of this deployment.
 
 Roles today (read at block 26,656,357 on 2026-12-18):
 
 - ModuleRegistry `admin` and `guardian`, and Treasury `owner`: Optira's Safe [`0xF929fACB36e835Ea4C9Cce43761EC3a0b42E9d10`](https://etherscan.io/address/0xF929fACB36e835Ea4C9Cce43761EC3a0b42E9d10), a Safe 1.4.1 multisig with 2 of 4 signers. There is **no timelock**. No admin or ownership transfer is pending.
-- DeFiHub, SafeWalletFactory and SafeModuleSetup have no owner.
+- DeFiHub, SafeWalletFactory, SafeModuleSetup, TokenModule and GenericSwapModule have no owner.
 
-The registry holds two modules today, under the ids `keccak256("TokenModule")` and `keccak256("GenericSwapModule")`. Their source is not in this repository. Read their addresses with `getModule(bytes32)` on the registry.
+The registry holds two modules today: `keccak256("TokenModule")` is TokenModule `0xE2136B8a0d209ef8bbfF4429D8ADaB39941d441c` and `keccak256("GenericSwapModule")` is GenericSwapModule `0xd020b093D9f4A9Cf4B85D42Fc4834E8bb8e670B1`, both in the table above. The registry admin can replace a module at any time, so check `getModule(bytes32)` on the registry against these addresses before you rely on this source.
 
 ## 4. Installation
 
@@ -126,12 +130,12 @@ forge test
 
 `FOUNDRY_PROFILE=ci forge test` runs the same tests without `test/fork/` (there are no fork tests in this repository). No test needs an RPC URL or a network.
 
-Result of the last run (forge 1.7.1, `FOUNDRY_PROFILE=ci forge test`): **5 tests passed, 0 failed, 0 skipped, in 1 suite**.
+Result of the last run (forge 1.7.1, `FOUNDRY_PROFILE=ci forge test`): **7 tests passed, 0 failed, 0 skipped, in 1 suite**.
 
-`test/DeployedCode.t.sol` rebuilds the five contracts with their mainnet constructor arguments and checks:
+`test/DeployedCode.t.sol` rebuilds the seven contracts with their mainnet constructor arguments and checks:
 
-- for DeFiHub, ModuleRegistry, Treasury and SafeModuleSetup, which were created through the CREATE2 deployer `0x4e59b44847b379578588920cA78FbF26c0B4956C`, that the CREATE2 address computed from the mainnet salt and this build's init code is the mainnet address (equal addresses mean equal init code, metadata included);
-- for all five, that the runtime code produced by this build's constructor at the mainnet address equals the code on chain (its keccak256).
+- for DeFiHub, ModuleRegistry, Treasury, SafeModuleSetup, TokenModule and GenericSwapModule, which were created through the CREATE2 deployer `0x4e59b44847b379578588920cA78FbF26c0B4956C`, that the CREATE2 address computed from the mainnet salt and this build's init code is the mainnet address (equal addresses mean equal init code, metadata included);
+- for all seven, that the runtime code produced by this build's constructor at the mainnet address equals the code on chain (its keccak256).
 
 To compare with the chain yourself, hash the code at an address and compare it with [`DEPLOYMENT.md`](DEPLOYMENT.md):
 
@@ -139,7 +143,7 @@ To compare with the chain yourself, hash the code at an address and compare it w
 cast keccak $(cast code 0xAaaBBbCcC4EC8eA482bab39818Ba71Aa5c01c452 --rpc-url <your mainnet RPC>)
 ```
 
-DeFiHub's own unit, security and fork test suites use module sources that are not in this repository, so they are not included. [`test/README.md`](test/README.md) lists them and says why.
+DeFiHub's own unit, security and fork test suites also use module sources that are not in this repository (modules that are not part of this deployment), so they are not included. [`test/README.md`](test/README.md) lists them and says why.
 
 Do not change any file under `src/`, `foundry.toml`, `remappings.txt` or the library versions: any change, even a comment or a line ending, breaks the reproduction.
 
@@ -152,10 +156,12 @@ Do not change any file under `src/`, `foundry.toml`, `remappings.txt` or the lib
 | SafeModuleSetup | `0xfE1574f720dbEF73bB0012702d2DaA3797d7D5D2` | 26,642,581 | 2026-12-16 11:27 |
 | DeFiHub | `0xAaaBBbCcC4EC8eA482bab39818Ba71Aa5c01c452` | 26,642,583 | 2026-12-16 11:27 |
 | SafeWalletFactory | `0x1ce30d106e5277eD20c302BB2e6E7551d8b5E08c` | 26,642,584 | 2026-12-16 11:27 |
+| TokenModule | `0xE2136B8a0d209ef8bbfF4429D8ADaB39941d441c` | 26,642,589 | 2026-12-16 11:28 |
+| GenericSwapModule | `0xd020b093D9f4A9Cf4B85D42Fc4834E8bb8e670B1` | 26,642,602 | 2026-12-16 11:31 |
 
 [`DEPLOYMENT.md`](DEPLOYMENT.md) lists each contract's deploy transaction, constructor arguments and runtime code hash, the roles and the registry configuration, and how to check all of it on chain yourself.
 
-Source verification on block explorers has not been confirmed for these contracts. This repository and its reproduction test are the reference.
+TokenModule's source is verified on Sourcify (exact match) and on Blockscout. For the other six contracts, source verification on block explorers has not been confirmed. This repository and its reproduction test are the reference.
 
 ## 7. Security & Audits
 
@@ -167,7 +173,8 @@ What a user of DeFiHub should know:
 - **Approve only what each swap needs.** Never give the hub `setApprovalForAll` on an NFT collection, and revoke approvals you no longer need.
 - **Never send tokens or ETH to the hub directly.** Anything left in the hub can be taken by anyone.
 - **Never delegate an account to the hub** (EIP-7702, or a proxy that delegates to it). Anyone could then run recipes as that account.
-- **The two registered modules are not in this repository.** Every pull and swap of user tokens runs through their code.
+- **Every swap, and every pull except the `executeWithPermit2` order transfer that the hub makes itself, runs through the two registered modules.** Their source is in [`src/modules/asm/`](src/modules/asm/). The admin can replace a module at once, so compare `getModule` on the registry with the addresses in section 3.
+- **Native ETH is `0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE` in the modules.** `address(0)` is not ETH there: as a swap token it reverts.
 
 - [`SECURITY_MODEL.md`](SECURITY_MODEL.md): trust assumptions, roles and their powers, user protections, known limitations.
 - [`SECURITY.md`](SECURITY.md): how to report a vulnerability. Report privately to team@optira.finance, never in a public issue.

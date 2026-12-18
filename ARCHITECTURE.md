@@ -12,9 +12,12 @@ This document describes how DeFiHub works, from its source in [`src/`](src/). Ad
 | SafeWalletFactory | `src/wallet/SafeWalletFactory.sol` | Creates Safe 1.4.1 wallets with DeFiHub enabled as a Safe module. No owner. |
 | SafeModuleSetup | `src/wallet/SafeModuleSetup.sol` | Enables the hub as a module while a new Safe runs `setup`. Works only by `DELEGATECALL`. |
 | BaseModule | `src/modules/BaseModule.sol` | Abstract base of modules: actor context, pulls from the actor, target checks. Not deployed on its own. |
+| TokenModule (`TokenModuleAsm`) | `src/modules/asm/TokenModuleAsm.sol` | Registered module `keccak256("TokenModule")`: pulls from the actor, sends and sweeps, wraps and unwraps ETH. No owner, no storage. |
+| GenericSwapModule (`GenericSwapModuleAsm`) | `src/modules/asm/GenericSwapModuleAsm.sol` | Registered module `keccak256("GenericSwapModule")`: one swap through an allowed router function, checked by balance changes, with the optional swap fee. No owner, no storage. |
+| AsmLib | `src/modules/asm/AsmLib.sol` | Internal library of both modules: token and ETH transfers, approvals and balances. |
 | DataPiping, FlashloanLib, TransientStorage | `src/core/libraries/` | Internal libraries: input bindings, the flash-loan engine, transient (EIP-1153) state. |
 
-The modules registered today (a token module and a swap module) are separate contracts whose source is not in this repository. They follow the `IModule` interface and are built on `BaseModule`.
+Both registered modules follow the `IModule` interface and are built on `BaseModule`. `src/modules/common/GenericSwapModule.sol` declares the swap action's call format (`IGenericSwapActions`), which the deployed swap module imports, and holds a reference implementation of that action, `GenericSwapModule`, which is not part of this deployment.
 
 ## Recipes
 
@@ -91,6 +94,41 @@ What `BaseModule` provides:
 - **Target checks** (`_checkTarget`): generic call paths may not call the registry, the hub, a protected address or a registered module.
 - **Exact approvals** that are reset after use.
 
+Immutables of every module: `HUB_SELF` (the hub), `MODULE_REGISTRY` and the module's own address, which `executeStep` uses to refuse direct calls.
+
+### TokenModule
+
+`src/modules/asm/TokenModuleAsm.sol`. Constructor `(hub, registry, weth, permit2)`; `WETH` and `PERMIT2` are immutables. Actions (`ITokenActions` in `src/interfaces/IModuleActions.sol`):
+
+| Action | What it does | Step output |
+|---|---|---|
+| `pullERC20(token, amount)` | Moves `amount` from the actor to the executing contract; `type(uint256).max` means the actor's whole balance. SELF mode: `transferFrom(actor, hub, amount)` with `SafeERC20` return checks (`PullFailed`). SAFE mode: the Safe transfers through `execTransactionFromModule`. Nothing to pull when the module runs as the actor itself. | amount |
+| `pullERC721(collection, tokenId)` | Moves one ERC-721 token from the actor (as above). | tokenId |
+| `permit2Transfer(permit, signature)` | Permit2 `permitTransferFrom` of the whole `permit.permitted.amount` from the actor to the hub. SELF mode at the hub's address only (`Permit2SelfModeOnly`). | amount |
+| `eip2612Permit(token, value, deadline, v, r, s)` | Calls `permit(actor, hub, ...)` and ignores a failure (a permit that was already used or front-run). | the resulting allowance |
+| `wrapETH(amount)` / `unwrapETH(amount)` | WETH `deposit` / `withdraw`; `max` means the whole ETH / WETH balance of the executing contract. | amount |
+| `sweepToken(token, recipient)` | Sends the executing contract's whole balance of `token`. | balance |
+| `sweepETH(recipient)` | Sends the executing contract's whole ETH balance. | balance |
+| `sendToken(token, amount, recipient)` | Sends `amount` of `token` (`max` = whole balance). | amount |
+
+`sweepToken` and `sendToken` move ETH when `token` is `0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE`; `address(0)` is never ETH in this module. Recipients follow the conventions above (`address(0)` = actor, `address(1)` = keep in the executing contract).
+
+### GenericSwapModule
+
+`src/modules/asm/GenericSwapModuleAsm.sol`. Constructor `(hub, registry)`. One action, `swap(SwapParams)` (`IGenericSwapActions` in `src/modules/common/GenericSwapModule.sol`), which runs in this order:
+
+1. Decodes the parameters strictly (`InvalidCalldata`).
+2. Reverts if `block.timestamp > deadline` (`SwapExpired`), if `tokenIn == tokenOut` (`SameToken`), or if either token is `address(0)` (`InvalidToken`). Native ETH is `0xEeee…EEeE`.
+3. Resolves `amountIn` (`max` = the executing contract's whole balance of `tokenIn`) and requires `amountIn <= maxAmountIn` (`OverSpent`). If `patchOffset` is set, writes `amountIn` into the router calldata at that byte offset (`PatchOutOfBounds` unless the offset is at least 4 and the word fits).
+4. Requires the router calldata's `(router, selector)` pair to be allowed in the registry (`RouterNotAllowed`; also when the registry is paused), and the router not to be the registry, the hub, a protected address or a registered module (`ForbiddenTarget`).
+5. Approves the router for exactly `amountIn` of `tokenIn` (for ETH it attaches `amountIn` as value instead), calls the router, and resets the approval to 0. A revert of the router is passed on (`SwapFailed` when it has no data).
+6. Measures the executing contract's balance changes: what left in `tokenIn` must not exceed `maxAmountIn` (`OverSpent`); what arrived in `tokenOut` is the gross output.
+7. Takes the swap fee (`feeBps` of the gross output, when the registry has a fee and a treasury), and requires the net output to be at least `minAmountOut` (`InsufficientOutput`).
+8. Pays the fee to the Treasury and calls `notifyFee(token, partnerId)` (an ETH fee is sent as value and booked under `address(0)`), emitting `SwapFeeCharged(token, partnerId, fee)` (for ETH the event names `0xEeee…EEeE`).
+9. Sends the net output to `recipient` (`address(0)` = actor, `address(1)` = keep for later steps).
+
+The step output is the net amount. The reference contract `GenericSwapModule` in the same file as the interface implements the same action but treats `address(0)` as ETH; it is not part of this deployment.
+
 ## ModuleRegistry
 
 The registry answers the hub's and the modules' questions: which module serves an id, whether a `(router, selector)` pair may be called by a swap, whether a flash-loan provider or a curated target is allowed, whether an address is protected, what the swap fee is, and whether execution is paused.
@@ -120,7 +158,7 @@ At block 26,656,357 no flash-loan provider is allowed and no Uniswap V3 factory 
 
 ## Treasury
 
-When a swap module charges a fee, it sends the fee to the Treasury and calls `notifyFee(token, partnerId)`. The Treasury credits only what arrived and was not yet accounted for: `balance - accounted[token]`. If `partnerId` is an active partner, the partner's share (`shareBps`, up to 100%) is credited to it and the rest to the protocol. ETH fees are booked under `address(0)`.
+When GenericSwapModule charges a fee, it sends the fee to the Treasury and calls `notifyFee(token, partnerId)`. The Treasury credits only what arrived and was not yet accounted for: `balance - accounted[token]`. If `partnerId` is an active partner, the partner's share (`shareBps`, up to 100%) is credited to it and the rest to the protocol. ETH fees are booked under `address(0)`.
 
 - `claimPartner(partnerId, token, to)`: by the partner's current account.
 - `claimProtocol(token, to)` and `setPartner(...)`: by the owner (two-step ownership; `renounceOwnership` is disabled).
@@ -145,11 +183,12 @@ A Safe with the hub enabled lets the hub act for it in SAFE mode, under the rule
 | ModuleRegistry | `ModuleSet`, `ModuleNamed`, `ModuleRevoked`, `SwapSelectorSet`, `FlashloanProviderSet`, `TargetSet`, `UniV3FactorySet`, `AddressProtected`, `SwapFeeSet`, `PausedSet`, `GuardianSet`, `AdminTransferStarted`, `AdminTransferred` |
 | Treasury | `FeeCredited`, `PartnerSet`, `PartnerClaimed`, `ProtocolClaimed`, and OpenZeppelin's ownership events |
 | SafeWalletFactory | `SafeCreated(safe, creator, threshold, saltNonce)` |
+| GenericSwapModule | `SwapFeeCharged(token, partnerId, fee)`, emitted from the hub's address (the module runs by `DELEGATECALL`) |
 
 The registry's events are its full configuration history.
 
 ## What is not in this repository
 
-- The registered modules (token module and swap module). Their call format is described in [`docs/swap-integration.md`](docs/swap-integration.md).
-- Optira's executor and strategies, which a swap step calls as an allowed router for Optira's routes.
+- DeFiHub modules that are not part of this deployment (for example the guard and protocol modules whose actions and interfaces appear in `src/interfaces/`).
+- Optira's executor, which a swap step calls as an allowed router for Optira's routes, and its strategies.
 - Optira's off-chain routing engine, which builds the recipes that Optira's app and API send.

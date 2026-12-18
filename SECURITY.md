@@ -18,9 +18,9 @@ Do not test against mainnet contracts in a way that can affect other users' fund
 
 ## Scope
 
-In scope: the contracts in [`src/`](src/), deployed on Ethereum mainnet at the addresses in [`DEPLOYMENT.md`](DEPLOYMENT.md): DeFiHub, ModuleRegistry, Treasury, SafeWalletFactory and SafeModuleSetup, and the libraries and base contract they are built from.
+In scope: the contracts in [`src/`](src/), deployed on Ethereum mainnet at the addresses in [`DEPLOYMENT.md`](DEPLOYMENT.md): DeFiHub, ModuleRegistry, Treasury, SafeWalletFactory, SafeModuleSetup, and the two registered modules TokenModule and GenericSwapModule, with the libraries and base contract they are built from.
 
-Reports about the modules registered in the ModuleRegistry are welcome too, although their source is not in this repository.
+The reference `GenericSwapModule` contract in `src/modules/common/GenericSwapModule.sol` is not part of this deployment; reports about it are welcome, but they do not concern live code.
 
 Out of scope: the libraries in `lib/` (OpenZeppelin Contracts, Safe Smart Account, forge-std), Uniswap's Permit2, the Safe contracts, tokens and other protocols' own contracts, Optira's website, APIs and off-chain routing engine. The known limitations listed in [`SECURITY_MODEL.md`](SECURITY_MODEL.md#known-limitations) and the findings summarised in [`audits/defihub-review.md`](audits/defihub-review.md) are not new findings.
 

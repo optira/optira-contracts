@@ -2,7 +2,7 @@
 
 This guide shows how to build the calldata for `DeFiHub.execute` that swaps through the registered swap module, and how users give DeFiHub access to their tokens. It describes the contracts deployed on Ethereum mainnet on 2026-12-16 (addresses in [`../DEPLOYMENT.md`](../DEPLOYMENT.md)). Examples use TypeScript and [viem](https://viem.sh); the encoding is plain ABI, so ethers.js or Solidity produce identical bytes.
 
-The hub, the registry and the Treasury are in this repository. The two modules a swap uses, the token module and the swap module, are registered in the ModuleRegistry, but **their source is not in this repository**. This guide describes their call format and behaviour as deployed.
+The hub, the registry, the Treasury and the two modules a swap uses are in this repository. The modules are registered in the ModuleRegistry: TokenModule is [`../src/modules/asm/TokenModuleAsm.sol`](../src/modules/asm/TokenModuleAsm.sol) and GenericSwapModule is [`../src/modules/asm/GenericSwapModuleAsm.sol`](../src/modules/asm/GenericSwapModuleAsm.sol). This guide describes their call format and behaviour as deployed.
 
 ---
 
@@ -40,11 +40,11 @@ Ethereum mainnet:
 | `DEFI_HUB` | `0xAaaBBbCcC4EC8eA482bab39818Ba71Aa5c01c452` | Entry point, the **only** spender users approve, and the router's output recipient. |
 | `MODULE_REGISTRY` | `0x76b1D2b3D85EDCBD1e387708FAf5cB26af1174c0` | Read `swapFeeConfig()`, `isAllowedSwap()` and `getModule()`. |
 | `PERMIT2` | `0x000000000022D473030F116dDEE9F6B43aC78BA3` | Uniswap's canonical Permit2. |
-| `TOKEN_MODULE_ID` | `keccak256("TokenModule")` | Pull, send, sweep, wrap and unwrap actions. |
-| `SWAP_MODULE_ID` | `keccak256("GenericSwapModule")` | The `swap` action. |
+| `TOKEN_MODULE_ID` | `keccak256("TokenModule")` | Pull, send, sweep, wrap and unwrap actions. Module `0xE2136B8a0d209ef8bbfF4429D8ADaB39941d441c`. |
+| `SWAP_MODULE_ID` | `keccak256("GenericSwapModule")` | The `swap` action. Module `0xd020b093D9f4A9Cf4B85D42Fc4834E8bb8e670B1`. |
 | `NATIVE` | `0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE` | ETH in `SwapParams` and in `sweepToken` / `sendToken`. |
 
-Module ids are `bytes32` keys chosen at registration; these two were registered by name, so the id is `keccak256` of the name. Confirm them on chain with `ModuleRegistry.getModule(id) != address(0)`.
+Module ids are `bytes32` keys chosen at registration; these two were registered by name, so the id is `keccak256` of the name. Steps name the id, never the module address, and users never approve a module. Confirm on chain that `ModuleRegistry.getModule(id)` returns the module address above.
 
 ---
 
@@ -236,7 +236,7 @@ export const NATIVE = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE";   // ETH in 
 export const NO_PATCH = maxUint256;
 ```
 
-> Step `data` is `encodeFunctionData(...)` of an **action** ABI: a 4-byte action selector followed by the ABI-encoded arguments. It is identical to Solidity's `abi.encodeCall(ITokenActions.pullERC20, (token, amount))`. The action interfaces are never deployed; they only describe the encoding. `ITokenActions` is in [`../src/interfaces/IModuleActions.sol`](../src/interfaces/IModuleActions.sol); the swap action is declared in section 6.
+> Step `data` is `encodeFunctionData(...)` of an **action** ABI: a 4-byte action selector followed by the ABI-encoded arguments. It is identical to Solidity's `abi.encodeCall(ITokenActions.pullERC20, (token, amount))`. The action interfaces are never deployed; they only describe the encoding. `ITokenActions` is in [`../src/interfaces/IModuleActions.sol`](../src/interfaces/IModuleActions.sol); the swap action, `IGenericSwapActions`, is in [`../src/modules/common/GenericSwapModule.sol`](../src/modules/common/GenericSwapModule.sol) (section 6).
 
 ### 4.2 `SwapParams` fields
 
@@ -382,7 +382,7 @@ step(TOKEN_MODULE_ID, encodeFunctionData({ abi: tokenActionsAbi, functionName: "
 
 ## 6. Solidity equivalent (scripts, tests, smart-wallet integrations)
 
-The swap action is not declared in this repository; declare it as follows (the encoding must match the ABI above):
+The swap action is declared as `IGenericSwapActions` in [`../src/modules/common/GenericSwapModule.sol`](../src/modules/common/GenericSwapModule.sol); import it from there. Its comments say `address(0)` is native ETH: that holds only for the reference `GenericSwapModule` contract in the same file, which is not part of this deployment. With the deployed swap module, ETH is `NATIVE` and `address(0)` reverts. The interface is:
 
 ```solidity
 interface IGenericSwapActions {
@@ -407,6 +407,7 @@ interface IGenericSwapActions {
 ```solidity
 import {HubTypes, IDeFiHub} from "src/interfaces/IDeFiHub.sol";
 import {ITokenActions} from "src/interfaces/IModuleActions.sol";
+import {IGenericSwapActions} from "src/modules/common/GenericSwapModule.sol";
 
 IGenericSwapActions.SwapParams memory p = IGenericSwapActions.SwapParams({
     router: router, tokenIn: tokenIn, tokenOut: tokenOut,
@@ -449,6 +450,8 @@ hub.execute(HubTypes.ExecutionMode.SELF, none, HubTypes.Recipe(s));
 | `PatchOutOfBounds(offset)` | `patchOffset < 4` or the word runs past the end of `swapData`. |
 | `InsufficientOutput(net, minAmountOut)` | The net output after the fee is below the minimum. The router may have sent the output somewhere other than `DEFI_HUB`, or the price moved. |
 | `SwapFailed()` | The router reverted without data. Check the calldata, approvals inside the route, and liquidity. |
+| `EthTransferFailed()` | The recipient of a `NATIVE` output did not accept ETH. |
+| `UnknownAction(selector)` | The step data's first 4 bytes are not an action of the module named by the step's id. |
 | `InvalidSigner()` (Permit2) | The Permit2 spender is not DeFiHub, the signer is not the actor, or the witness does not match. |
 | `InvalidNonce()` (Permit2) | The Permit2 nonce was already used. Pick a new random nonce. |
 | `Permit2SelfModeOnly()` | A Permit2 step was used in Safe mode. Safes transfer directly; use `pullERC20`. |
