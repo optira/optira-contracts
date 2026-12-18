@@ -1,0 +1,11 @@
+# Foundry build output
+out/
+cache/
+broadcast/
+
+# Local settings and keys
+.env
+.env.*
+
+# System files
+.DS_Store
